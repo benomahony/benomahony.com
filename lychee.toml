@@ -9,4 +9,19 @@ exclude = [
 ]
 
 max_retries = 3
+retry_wait_time = 2
 timeout = 20
+
+# The defaults (128 concurrent checks, 10 per host, 50ms apart) trip rate limiting on
+# github.com (503) and HTTP/2 stream resets on youtube.com from GitHub's runners.
+max_concurrency = 16
+host_concurrency = 2
+host_request_interval = "250ms"
+
+[hosts."github.com"]
+concurrency = 1
+request_interval = "1s"
+
+[hosts."www.youtube.com"]
+concurrency = 1
+request_interval = "1s"
