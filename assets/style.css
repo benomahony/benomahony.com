@@ -51,40 +51,60 @@ a:hover {
 }
 
 .site-banner {
-  background: var(--accent-soft);
-  border: 1px solid var(--accent);
+  background: var(--text);
   border-radius: 0 0 0.75rem 0.75rem;
-  border-top: 0;
-  color: var(--text);
+  color: var(--background);
   display: block;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
+  letter-spacing: 0.01em;
   padding: 0.6rem 1rem;
+  position: sticky;
   text-align: center;
   text-decoration: none;
+  top: 0;
+  z-index: 20;
 }
 
 .site-banner:hover {
-  color: var(--text);
+  color: var(--background);
 }
 
 .site-banner-label {
-  color: var(--accent);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  margin-right: 0.35rem;
-  text-transform: uppercase;
+  border-right: 1px solid currentColor;
+  display: inline-block;
+  line-height: 0;
+  margin-right: 0.75rem;
+  padding-right: 1rem;
+  vertical-align: middle;
+}
+
+.site-banner-logo {
+  height: auto;
+  width: 104px;
 }
 
 .site-banner-cta {
-  color: var(--accent);
   font-weight: 700;
-  margin-left: 0.35rem;
+  margin-left: 0.6rem;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
   white-space: nowrap;
 }
 
-.site-banner:hover .site-banner-cta {
-  color: var(--accent-hover);
+.site-banner-cta span {
+  display: inline-block;
+  transition: transform 150ms ease;
+}
+
+.site-banner:hover .site-banner-cta span {
+  transform: translateX(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-banner-cta span {
+    transition: none;
+  }
 }
 
 .site-name {
@@ -155,11 +175,11 @@ h3 {
 
 .article-toc {
   border-left: 1px solid var(--border);
-  max-height: calc(100vh - 3rem);
+  max-height: calc(100vh - 6rem);
   overflow-y: auto;
   padding-left: 1.25rem;
   position: sticky;
-  top: 1.5rem;
+  top: 4.5rem;
 }
 
 .article-toc-title {
@@ -417,6 +437,11 @@ footer {
 
 footer p {
   margin: 0;
+}
+
+footer .footer-attribution {
+  flex-basis: 100%;
+  font-size: 0.7rem;
 }
 
 .footer-links {
