@@ -2,6 +2,24 @@
 
 <head id="head">
 	<meta property="og:type" content="article">
+	<ctx :if="$page.custom.getOr('math', false)">
+		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+		<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js">
+		</script>
+		<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js">
+		</script>
+		<script>
+			document.addEventListener("DOMContentLoaded", () => {
+				renderMathInElement(document.querySelector(".prose"), {
+					delimiters: [
+						{left: "$$", right: "$$", display: true},
+						{left: "$", right: "$", display: false}
+					],
+					throwOnError: false
+				});
+		});
+		</script>
+	</ctx>
 </head>
 
 <main id="main">
@@ -12,7 +30,9 @@
 				<h1 :text="$page.title"></h1>
 				<p class="article-meta">
 					<time :text="$page.date.format('2 January 2006')"></time>
-					<span aria-hidden="true"> · </span>
+					<span aria-hidden="true">
+						·
+					</span>
 					<span :text="$page.authors.join(', ')"></span>
 				</p>
 				<ul class="tag-list" aria-label="Topics">
@@ -79,7 +99,8 @@
 								<time :text="$ctx.post.date.format('2 January 2006')"></time>
 								<ctx :if="$ctx.post.custom.get?('publication')">
 									<span aria-hidden="true">·</span>
-									<span class="post-publication"><span :text="$if"></span> <span aria-hidden="true">↗</span></span>
+									<span class="post-publication"><span :text="$if"></span>
+									<span aria-hidden="true">↗</span></span>
 								</ctx>
 							</div>
 							<h3><a href="$ctx.post.custom.getOr('external_url', $ctx.post.link())" :text="$ctx.post.title"></a></h3>

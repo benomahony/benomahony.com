@@ -1,0 +1,125 @@
+---
+.title = "How to optimise CI/CD for Agentic Engineering",
+.description = "When more code is produced through Agentic Engineering, CI/CD can become a bottleneck.",
+.date = .date("2026-12-13T00:00:00"),
+.authors = ["Ben O'Mahony"],
+.tags = ["agentic-engineering", "exponential-engineering"],
+.layout = "post.shtml",
+.draft = true,
+.custom = .{
+    .related = [],
+    .math = true,
+},
+---
+
+As more organisations adopt agentic engineering, we're seeing increased stress on CI/CD pipelines.
+We're increasing our capacity to produce code without necessarily increasing our capacity to validate it.
+To prevent CI/CD from becoming a bottleneck, we need to understand how to model and optimise it.
+A sensible place to start is queueing theory.
+
+If you're unfamiliar with the subject, I'd highly recommend watching [Queueing Theory on a Cocktail Napkin](https://youtu.be/tcfyDJgLOVc?si=SRYn3A_h0w4xQEc9), which inspired this blog post.
+
+# Little's Law
+
+In 1961, John Little proved a remarkably simple relationship:
+
+$$L = \lambda W$$
+
+Applied to continuous integration:
+
+- $L$ is the average number of queued and executing jobs.
+- $\lambda$ is the average number of jobs completed per hour.
+- $W$ is the average time a job spends in CI, in hours.
+
+Rearranging:
+
+$$W = \frac{L}{\lambda}$$
+
+Our average feedback time is the amount of outstanding work divided by the rate at which we complete it.
+However, Little's Law doesn't tell us how much work will accumulate as we increase the rate at which we produce code.
+For that, we need to model our queue.
+
+# Modelling CI
+
+Let's use a worked example of a team of eight engineers, one CI runner and a ten-minute pipeline.
+Assume the team pushes four times per hour on average (once per pair).
+However, those pushes aren't necessarily evenly distributed throughout the hour.
+When multiple pairs push at similar times, jobs start to queue.
+
+If we model pushes as a Poisson process and assume a constant pipeline execution time, we have what is known as an M/D/1 queue.
+We can calculate our expected waiting time using the following formula:
+
+$$W_q = \frac{\lambda}{2\mu(\mu-\lambda)}$$
+
+Where:
+
+- $\lambda$ is our arrival rate of four jobs per hour.
+- $\mu$ is our service rate of six jobs per hour.
+- $W_q$ is our average queueing time.
+
+Substituting our values:
+
+$$W_q = \frac{4}{2 \times 6 \times (6-4)} = \frac{1}{6}$$
+
+That's ten minutes waiting and ten minutes executing.
+Our average feedback time is twenty minutes.
+
+# The queueing cliff
+
+What happens as we increase the rate at which we produce code?
+
+[]($video.siteAsset('queueing-cliff.mp4').autoplay(true).muted(true).loop(true).controls(true))
+
+At three pushes per hour, our expected waiting time is five minutes.
+At four pushes per hour, it's ten minutes before CI starts.
+Once we get to an average of six pushes per hour the system is saturated and our expected waiting time approaches infinity.
+This is why optimising CI/CD becomes increasingly important as we try to deliver more code.
+
+# Optimising CI
+
+Assuming a fixed allocation of CI infrastructure we are left with optimising our own pipeline. 
+As with everything in computer science, The only way to go faster is to do less. 
+
+Caching is the first thing you should reach for.
+This is effectively doing things once and storing it rather than doing it every single time. 
+Cache your dependencies, build, images, etc.
+Incremental compilation is similar to this where you only recompile the modules that changed and those downstream of them.
+
+Only running relevant tests is a similar technique applied to the tests. [TestMon](https://www.testmon.org/blog/determining-affected-tests/) is an example of this. 
+You can determine the relevant tests using a mix of coverage over the changed lines and then run those tests and all downstream dependencies.
+
+Failing early is also a simple quick win.
+Many test runners will allow you to rerun the tests with `--failed-first` flag, however you will now need some persistence between runs to know which tests failed previously.
+
+You could also cancel superseded builds BUT once you hit saturation basically no build has time to complete and you also don't know when a test failure may have been introduced if several previous builds have been cancelled.
+I tend to think of this as a band-aid for the real underlying issues.
+
+Next audit your pipelines for duplicated work, this can happen surprisingly often.
+
+If we've minimised the above then all that remains is to optimise for the available hardware or improve it.
+Firstly every developer laptop or VM should be considered part of the CI system.
+The best way to avoid swamping a shared resource is to catch errors before they even make it to CI.
+I recommend making use of [git hooks](https://git-scm.com/book/ms/v2/Customizing-Git-Git-Hooks) and test watchers like [Overwatch](https://benomahony.github.io/overwatch/)
+
+The most useful git hooks are `pre-commit` and `pre-push`.
+You want to run a battery of linters and (unit) tests on each of these. 
+The optimisation is around how frequently these are run; if your pre-commit hook runs eight minutes of E2E tests you won't have a fun time.
+Use the same techniques to make these run fast as well.
+You will always push fewer times than you commit so more expensive validation can live on the `pre-push` hook.
+Expanding the coverage of the checks that you do locally will also catch more errors earlier and is a core principal of [Exponential Engineering](https://exponentialengineering.dev/).
+
+Next you can optimise the pipelines for the machines they run on.
+For example if your CI runners have 4 cores then you should be using them instead of running tests single threaded.
+You can also scale CI runners up and out, completing parallel jobs faster or running more pipelines in parallel.
+
+Finally you can always go completely asynchronous with CI/CD (which is a bit wild) and move the CI/CD pipelines to run on a schedule i.e. hourly or weekly etc.
+This decouples changes and releases which gives you the throughput but slows down your time to feedback.
+As we adopt agentic engineering practices, we should be optimising for feedback time, not just execution time.
+
+If you want to know more about this please checkout [Exponential Engineering](https://exponentialengineering.dev/) and the [O'Reilly Agentic Engineering Intensive](https://www.oreilly.com/live/intensive-agentic-engineering.html) which I run.
+
+
+# References
+
+- [Queueing Theory on a Cocktail Napkin](https://youtu.be/tcfyDJgLOVc?si=SRYn3A_h0w4xQEc9)
+- John Little (1961), [A Proof for the Queuing Formula: L = λW](https://doi.org/10.1287/opre.9.3.383).
