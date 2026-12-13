@@ -42,20 +42,36 @@ For that, we need to model our queue.
 # Modelling CI
 
 Let's use a worked example of a team of eight engineers, one CI runner and a ten-minute pipeline.
-Assume the team pushes four times per hour on average (once per pair).
-However, those pushes aren't necessarily evenly distributed throughout the hour.
+
+## Calculating our saturation point
+
+We can use Little's Law to calculate our saturation point by considering only executing jobs.
+At full utilisation, we have one executing job with an execution time of ten minutes.
+
+$$\lambda_{\max} = \frac{L}{W} = \frac{1}{10/60} = 6$$
+
+We can complete six jobs per hour.
+However, Little's Law doesn't tell us how much work will accumulate as we increase the rate at which we produce code.
+For that, we need to model our queue.
+
+## Calculating our waiting time
+
+Assume the team triggers four CI jobs through pushes or merges per hour on average (once per pair).
+However, those pushes or merges aren't necessarily evenly distributed throughout the hour.
 When multiple pairs push at similar times, jobs start to queue.
 
-If we model pushes as a Poisson process and assume a constant pipeline execution time, we have what is known as an M/D/1 queue.
-We can calculate our expected waiting time using the following formula:
+If we model arrivals as a Poisson process and assume a constant pipeline execution time, we have what is known as an [M/D/1 queue](https://en.wikipedia.org/wiki/M/D/1_queue).
+We can calculate our expected waiting time using the [Pollaczek-Khinchine formula](https://en.wikipedia.org/wiki/Pollaczek%E2%80%93Khinchine_formula) for deterministic service times:
 
 $$W_q = \frac{\lambda}{2\mu(\mu-\lambda)}$$
 
 Where:
 
-- $\lambda$ is our arrival rate of four jobs per hour.
-- $\mu$ is our service rate of six jobs per hour.
-- $W_q$ is our average queueing time.
+$\lambda$ is our arrival rate of four jobs per hour.
+
+$\mu$ is our service rate of six jobs per hour.
+
+$W_q$ is our average queueing time in hours.
 
 Substituting our values:
 
@@ -64,7 +80,7 @@ $$W_q = \frac{4}{2 \times 6 \times (6-4)} = \frac{1}{6}$$
 That's ten minutes waiting and ten minutes executing.
 Our average feedback time is twenty minutes.
 
-# The queueing cliff
+## The queueing cliff
 
 What happens as we increase the rate at which we produce code?
 
@@ -80,26 +96,40 @@ This is why optimising CI/CD becomes increasingly important as we try to deliver
 Assuming a fixed allocation of CI infrastructure we are left with optimising our own pipeline. 
 As with everything in computer science, The only way to go faster is to do less. 
 
+## Cache everything
+
 Caching is the first thing you should reach for.
 This is effectively doing things once and storing it rather than doing it every single time. 
 Cache your dependencies, build, images, etc.
 Incremental compilation is similar to this where you only recompile the modules that changed and those downstream of them.
 
+## Run only the relevant tests
+
 Only running relevant tests is a similar technique applied to the tests. [TestMon](https://www.testmon.org/blog/determining-affected-tests/) is an example of this. 
 You can determine the relevant tests using a mix of coverage over the changed lines and then run those tests and all downstream dependencies.
+
+## Fail early
 
 Failing early is also a simple quick win.
 Many test runners will allow you to rerun the tests with `--failed-first` flag, however you will now need some persistence between runs to know which tests failed previously.
 
+## Be wary of cancelling builds
+
 You could also cancel superseded builds BUT once you hit saturation basically no build has time to complete and you also don't know when a test failure may have been introduced if several previous builds have been cancelled.
 I tend to think of this as a band-aid for the real underlying issues.
 
-Next audit your pipelines for duplicated work, this can happen surprisingly often.
+## Remove duplicated work
+
+Next audit your pipelines for duplicated work, this can happen surprisingly often, shared setups etc.
+
+## Treat every laptop as CI
 
 If we've minimised the above then all that remains is to optimise for the available hardware or improve it.
 Firstly every developer laptop or VM should be considered part of the CI system.
 The best way to avoid swamping a shared resource is to catch errors before they even make it to CI.
 I recommend making use of [git hooks](https://git-scm.com/book/ms/v2/Customizing-Git-Git-Hooks) and test watchers like [Overwatch](https://benomahony.github.io/overwatch/)
+
+## Use pre-commit and pre-push hooks
 
 The most useful git hooks are `pre-commit` and `pre-push`.
 You want to run a battery of linters and (unit) tests on each of these. 
@@ -108,9 +138,13 @@ Use the same techniques to make these run fast as well.
 You will always push fewer times than you commit so more expensive validation can live on the `pre-push` hook.
 Expanding the coverage of the checks that you do locally will also catch more errors earlier and is a core principal of [Exponential Engineering](https://exponentialengineering.dev/).
 
+## Use the hardware you have
+
 Next you can optimise the pipelines for the machines they run on.
 For example if your CI runners have 4 cores then you should be using them instead of running tests single threaded.
 You can also scale CI runners up and out, completing parallel jobs faster or running more pipelines in parallel.
+
+## Go asynchronous
 
 Finally you can always go completely asynchronous with CI/CD (which is a bit wild) and move the CI/CD pipelines to run on a schedule i.e. hourly or weekly etc.
 This decouples changes and releases which gives you the throughput but slows down your time to feedback.
@@ -123,3 +157,8 @@ If you want to know more about this please checkout [Exponential Engineering](ht
 
 - [Queueing Theory on a Cocktail Napkin](https://youtu.be/tcfyDJgLOVc?si=SRYn3A_h0w4xQEc9)
 - John Little (1961), [A Proof for the Queuing Formula: L = λW](https://doi.org/10.1287/opre.9.3.383).
+- [M/D/1 queue](https://en.wikipedia.org/wiki/M/D/1_queue).
+- [Pollaczek-Khinchine formula](https://en.wikipedia.org/wiki/Pollaczek%E2%80%93Khinchine_formula) for deterministic service times:
+
+
+
