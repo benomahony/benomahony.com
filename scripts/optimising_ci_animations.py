@@ -33,6 +33,36 @@ def waiting_minutes(arrivals: float, execution: float) -> float:
     return 60 * arrivals / (2 * capacity * (capacity - arrivals))
 
 
+def curve(axes: Axes, execution: float, color: str):
+    assert axes is not None, "Axes must exist before plotting a curve"
+    capacity = 60 / execution
+    limit = 2 * capacity**2 / (1 + 2 * capacity)
+    assert 0 < limit < capacity
+    assert abs(waiting_minutes(limit, execution) - 60) < 1e-8
+    return axes.plot(
+        lambda x: waiting_minutes(x, execution), x_range=[0, limit, 0.015], color=color
+    )
+
+
+def capacity_line(axes: Axes, execution: float, color: str) -> DashedLine:
+    assert axes is not None, "Axes must exist before drawing a capacity line"
+    assert execution > 0, f"Execution time must be positive, got {execution}"
+    capacity = 60 / execution
+    return DashedLine(
+        axes.c2p(capacity, 0), axes.c2p(capacity, 60), color=color, stroke_opacity=0.5
+    )
+
+
+def arrival_marker(axes: Axes, arrival: ValueTracker) -> VGroup:
+    assert axes is not None, "Axes must exist before placing a marker"
+    assert arrival is not None, "Arrival tracker must exist before placing a marker"
+    rate = arrival.get_value()
+    wait = waiting_minutes(rate, 10)
+    dot = Dot(axes.c2p(rate, wait), color=RED)
+    label = Text(f"{rate:.1f}/hr: {wait:.1f} min", font_size=22).next_to(dot, LEFT, buff=0.15)
+    return VGroup(dot, label)
+
+
 class QueueingCliff(Scene):
     def construct(self) -> None:
         self.camera.background_color = "#111111"
@@ -52,49 +82,32 @@ class QueueingCliff(Scene):
             .next_to(axes, LEFT, buff=0.25)
         )
         self.play(Write(title), Create(axes), FadeIn(xlabel), FadeIn(ylabel))
+        legend = self.show_cliff(axes)
+        self.show_improvement(axes, legend)
 
-        def curve(execution: float, color: str):
-            capacity = 60 / execution
-            # Stop at the top of the visible plot, not at the singularity.
-            limit = 2 * capacity**2 / (1 + 2 * capacity)
-            assert 0 < limit < capacity
-            assert abs(waiting_minutes(limit, execution) - 60) < 1e-8
-            return axes.plot(
-                lambda x: waiting_minutes(x, execution), x_range=[0, limit, 0.015], color=color
-            )
-
-        def capacity_line(execution: float, color: str):
-            capacity = 60 / execution
-            return DashedLine(
-                axes.c2p(capacity, 0), axes.c2p(capacity, 60), color=color, stroke_opacity=0.5
-            )
-
-        original = curve(10, RED)
-        original_limit = capacity_line(10, RED)
+    def show_cliff(self, axes: Axes) -> Text:
+        assert axes is not None, "Axes must exist before showing the cliff"
+        assert self.camera is not None, "Scene camera must be initialised"
+        original = curve(axes, 10, RED)
+        original_limit = capacity_line(axes, 10, RED)
         legend = Text("10-minute pipeline", color=RED, font_size=23).to_edge(RIGHT).shift(UP * 1.5)
         self.play(Create(original), Create(original_limit), FadeIn(legend), run_time=3)
         arrival = ValueTracker(3.0)
-        dot = always_redraw(
-            lambda: Dot(
-                axes.c2p(arrival.get_value(), waiting_minutes(arrival.get_value(), 10)),
-                color=RED,
-            )
-        )
-        label = always_redraw(
-            lambda: Text(
-                f"{arrival.get_value():.1f}/hr: {waiting_minutes(arrival.get_value(), 10):.1f} min",
-                font_size=22,
-            ).next_to(dot, LEFT, buff=0.15)
-        )
-        self.play(FadeIn(dot), FadeIn(label))
+        marker = always_redraw(lambda: arrival_marker(axes, arrival))
+        self.play(FadeIn(marker))
         self.wait(0.8)
         for rate in (4.0, 5.0, 5.5):
             self.play(arrival.animate.set_value(rate), run_time=1.8, rate_func=linear)
             self.wait(0.8)
-        self.play(FadeOut(dot), FadeOut(label))
+        self.play(FadeOut(marker))
         self.wait(0.5)
-        improved = curve(8, GREEN)
-        improved_limit = capacity_line(8, GREEN)
+        return legend
+
+    def show_improvement(self, axes: Axes, legend: Text) -> None:
+        assert axes is not None, "Axes must exist before showing the improvement"
+        assert legend is not None, "Original legend is needed to anchor the new one"
+        improved = curve(axes, 8, GREEN)
+        improved_limit = capacity_line(axes, 8, GREEN)
         improved_legend = Text("8-minute pipeline", color=GREEN, font_size=23).next_to(
             legend, DOWN, aligned_edge=LEFT
         )
@@ -141,5 +154,6 @@ if __name__ == "__main__":
     ):
         QueueingCliff().render()
     assert output.is_file(), f"Missing video: {output}"
-    assert output.stat().st_size > 0, "Video is empty"
+    size = output.stat().st_size
+    assert size > 0, f"Video {output} is {size} bytes, expected a non-empty file"
     print(f"Rendered: {output}")
