@@ -87,6 +87,7 @@ What happens as we increase the rate at which we produce code?
 At three pushes per hour, our expected waiting time is five minutes.
 At four pushes per hour, it's ten minutes before CI starts.
 Once we get to an average of six pushes per hour the system is saturated and our expected waiting time approaches infinity.
+As the talk puts it, queues are effectively either full or empty.
 This is why optimising CI/CD becomes increasingly important as we try to deliver more code.
 
 # Optimising CI
@@ -143,6 +144,14 @@ Next you can optimise the pipelines for the machines they run on.
 For example if your CI runners have 4 cores then you should be using them instead of running tests single threaded.
 You can also scale CI runners up and out, completing parallel jobs faster or running more pipelines in parallel.
 
+Scaling out gives us an M/D/c queue, where $c$ is the number of runners, which we can approximate by halving the [Erlang C](https://en.wikipedia.org/wiki/Erlang_(unit)#Erlang_C_formula) waiting time:
+
+$$W_q \approx \frac{1}{2} \times \frac{C(c, \lambda/\mu)}{c\mu - \lambda}$$
+
+Where $C(c, \lambda/\mu)$ is the probability that a job has to wait.
+
+With two runners, our saturation point doubles to twelve jobs per hour.
+
 ## Go asynchronous
 
 Finally you can always go completely asynchronous with CI/CD (which is a bit wild) and move the CI/CD pipelines to run on a schedule e.g. hourly or weekly etc.
@@ -178,6 +187,7 @@ If you want to know more about this please check out [Exponential Engineering](h
 - John Little (1961), [A Proof for the Queuing Formula: L = λW](https://doi.org/10.1287/opre.9.3.383).
 - [M/D/1 queue](https://en.wikipedia.org/wiki/M/D/1_queue).
 - [Pollaczek-Khinchine formula](https://en.wikipedia.org/wiki/Pollaczek%E2%80%93Khinchine_formula) for deterministic service times.
+- [Erlang C formula](https://en.wikipedia.org/wiki/Erlang_(unit)#Erlang_C_formula).
 
 
 
