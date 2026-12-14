@@ -49,6 +49,22 @@ test "site-relative link directives are rejected" {
     try std.testing.expectError(error.UnsupportedSuperMdDirective, renderBody("See [home]($link.page('index')).\n"));
 }
 
+test "site asset videos become links to the video file" {
+    const rendered = try renderBody("[]($video.siteAsset('cliff.mp4').loop(true).muted(true))\n");
+    defer std.testing.allocator.free(rendered);
+    try std.testing.expectEqualStrings("# Links\n\n[cliff.mp4](/cliff.mp4)\n", rendered);
+}
+
+test "video captions become the link text" {
+    const rendered = try renderBody("[The queueing cliff]($video.siteAsset('cliff.mp4'))\n");
+    defer std.testing.allocator.free(rendered);
+    try std.testing.expectEqualStrings("# Links\n\n[The queueing cliff](/cliff.mp4)\n", rendered);
+}
+
+test "page asset videos are rejected" {
+    try std.testing.expectError(error.UnsupportedSuperMdDirective, renderBody("[]($video.asset('cliff.mp4'))\n"));
+}
+
 test "directives without a Markdown form are rejected" {
     try std.testing.expectError(error.UnsupportedSuperMdDirective, renderBody("[Ben]($text.attrs('author'))\n"));
 }

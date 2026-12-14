@@ -53,8 +53,26 @@ pub fn parse(source: []const u8) !Page {
     };
 }
 
+/// Point a video directive's link at the site asset, naming the file when it has no caption.
+/// `ref` borrows the link's original URL, so it is copied before that URL is replaced.
+fn linkVideo(allocator: std.mem.Allocator, n: supermd.Node, ref: []const u8) !void {
+    std.debug.assert(n.nodeType() == .LINK);
+    std.debug.assert(ref.len > 0);
+    const name = try std.fmt.allocPrintSentinel(allocator, "{s}", .{ref}, 0);
+    defer allocator.free(name);
+    const url = try std.fmt.allocPrintSentinel(allocator, "/{s}", .{ref}, 0);
+    defer allocator.free(url);
+    if (c.cmark_node_set_url(n.n, url.ptr) != 1) return error.OutOfMemory;
+    if (n.firstChild() != null) return;
+    const text = c.cmark_node_new(c.CMARK_NODE_TEXT) orelse return error.OutOfMemory;
+    if (c.cmark_node_set_literal(text, name.ptr) != 1 or c.cmark_node_append_child(n.n, text) != 1) {
+        c.cmark_node_free(text);
+        return error.OutOfMemory;
+    }
+}
+
 /// Reject a directive that has no portable Markdown form, unwrapping heading anchors that do.
-fn checkDirective(n: supermd.Node, directive: *supermd.Directive) !void {
+fn checkDirective(allocator: std.mem.Allocator, n: supermd.Node, directive: *supermd.Directive) !void {
     switch (directive.kind) {
         .heading => {
             if (n.nodeType() != .HEADING) return error.UnsupportedSuperMdDirective;
@@ -70,14 +88,23 @@ fn checkDirective(n: supermd.Node, directive: *supermd.Directive) !void {
             const link = n.link() orelse return error.UnsupportedSuperMdDirective;
             if (std.mem.startsWith(u8, link, "$")) return error.UnsupportedSuperMdDirective;
         },
+        // Markdown has no video element, so a site asset video becomes a link to the file.
+        .video => |video| {
+            if (n.nodeType() != .LINK) return error.UnsupportedSuperMdDirective;
+            const src = video.src orelse return error.UnsupportedSuperMdDirective;
+            switch (src) {
+                .site_asset => |asset| try linkVideo(allocator, n, asset.ref),
+                else => return error.UnsupportedSuperMdDirective,
+            }
+        },
         else => return error.UnsupportedSuperMdDirective,
     }
 }
 
-fn portable(root: supermd.Node) !void {
+fn portable(allocator: std.mem.Allocator, root: supermd.Node) !void {
     var node = root.firstChild();
     while (node) |n| {
-        if (n.getDirective()) |directive| try checkDirective(n, directive);
+        if (n.getDirective()) |directive| try checkDirective(allocator, n, directive);
         node = n.next(root);
     }
 }
@@ -91,7 +118,7 @@ pub fn render(allocator: std.mem.Allocator, page: Page) ![]u8 {
     defer ast.deinit(allocator);
     if (ast.errors.len != 0) return error.InvalidSuperMd;
     const root = ast.md.root;
-    try portable(root);
+    try portable(allocator, root);
     const raw = c.cmark_render_commonmark(root.n, c.CMARK_OPT_DEFAULT, 0) orelse return error.OutOfMemory;
     defer c.cmark_get_default_mem_allocator().*.free.?(raw);
     const converted = std.mem.trim(u8, std.mem.span(raw), "\n");
