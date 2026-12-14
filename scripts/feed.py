@@ -56,7 +56,7 @@ Renderer = Callable[[str, bool], Image]
 Poster = Callable[[str], Image]
 
 
-def img(image: Image, alt: str, style: str) -> str:
+def image_tag(image: Image, alt: str, style: str) -> str:
     assert image.width > 0 and image.height > 0, f"{image.url} has no size: {image}"
     assert alt.strip(), f"{image.url} needs alt text for readers without images"
     return (
@@ -70,7 +70,7 @@ def formula(found: re.Match[str], render: Renderer, display: bool) -> str:
     assert tex, f"empty formula at {found.span()} in {found.string[:80]!r}"
     assert "$" not in tex, f"formula {tex!r} swallowed a neighbouring $"
     style = "display:block;margin:1em auto" if display else "vertical-align:middle"
-    return img(render(tex, display), tex, style)
+    return image_tag(render(tex, display), tex, style)
 
 
 def replace_math(text: str, render: Renderer) -> str:
@@ -86,7 +86,9 @@ def replace_math(text: str, render: Renderer) -> str:
 def video_poster(found: re.Match[str], link: str, poster: Poster) -> str:
     assert link.startswith("http"), f"poster must link to the post, got {link!r}"
     assert found[1], f"video without a source in {found[0]!r}"
-    image = img(poster(found[1]), "Animation: watch it on the blog", "max-width:100%;height:auto")
+    image = image_tag(
+        poster(found[1]), "Animation: watch it on the blog", "max-width:100%;height:auto"
+    )
     return f'<a href="{link}">{image}</a>'
 
 
