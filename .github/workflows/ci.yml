@@ -54,6 +54,8 @@ jobs:
         run: zig build publish
       - name: Build site
         run: zine release
+      - name: Render feed maths and video posters for email
+        run: uv run scripts/feed.py
       - name: Verify published HTML and Markdown
         run: zig build verify
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
