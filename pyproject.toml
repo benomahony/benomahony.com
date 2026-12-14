@@ -15,6 +15,7 @@ dev = [
     "pydantic>=2.0",
     "hypothesis>=6.0",
     "typer>=0.12",
+    "matplotlib>=3.10",
 ]
 
 [tool.pytest.ini_options]
