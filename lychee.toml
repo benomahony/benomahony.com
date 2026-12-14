@@ -8,6 +8,13 @@ exclude = [
     '^https://www\.linkedin\.com/in/',
 ]
 
+# Publishers behind doi.org, such as INFORMS, return 403 to automated clients. The DOI
+# handle API returns 200 for a registered DOI and 404 for an unknown one, so checking it
+# proves each DOI resolves without fetching the publisher's page.
+remap = [
+    '^https://doi\.org/(10\..+)$ https://doi.org/api/handles/$1',
+]
+
 max_retries = 3
 retry_wait_time = 2
 timeout = 20
