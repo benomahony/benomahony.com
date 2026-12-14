@@ -1,6 +1,7 @@
 """Read the string fields of a SuperMD page's frontmatter."""
 
 import re
+from functools import partial
 
 FIELD = re.compile(r'^\s*\.(\w+)\s*=\s*"((?:[^"\\]|\\.)*)"', re.M)
 
@@ -8,9 +9,13 @@ FIELD = re.compile(r'^\s*\.(\w+)\s*=\s*"((?:[^"\\]|\\.)*)"', re.M)
 def front_matter(text: str) -> dict[str, str]:
     """Map each string field to its first value, so a top-level field wins over
     a same-named one nested later (such as an alternative's `.layout`)."""
+    assert text.count("---") >= 2, f"a page opens with --- frontmatter ---, got {text[:40]!r}"
     fields: dict[str, str] = {}
     for name, value in FIELD.findall(text.split("---", 2)[1]):
         fields.setdefault(name, value)
+    assert all(name.isidentifier() for name in fields), (
+        f"field names are identifiers: {sorted(fields)}"
+    )
     return fields
 
 
@@ -32,11 +37,7 @@ def flag(pattern: re.Pattern[str], name: str, text: str) -> bool:
     return value == "true"
 
 
-def is_draft(text: str) -> bool:
-    """Whether the page's top-level `.draft` is true."""
-    return flag(DRAFT, "draft", text)
-
-
-def has_math(text: str) -> bool:
-    """Whether the page sets `.math`, which turns on KaTeX in the post layout."""
-    return flag(MATH, "math", text)
+# Whether the page's top-level `.draft` is true.
+is_draft = partial(flag, DRAFT, "draft")
+# Whether the page sets `.math`, which turns on KaTeX in the post layout.
+has_math = partial(flag, MATH, "math")

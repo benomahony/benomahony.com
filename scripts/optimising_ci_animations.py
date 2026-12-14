@@ -27,9 +27,11 @@ from manim import (
 
 
 def waiting_minutes(arrivals: float, execution: float) -> float:
-    assert execution > 0
+    assert execution > 0, f"a pipeline takes some time to run, got execution={execution!r}"
     capacity = 60 / execution
-    assert 0 <= arrivals < capacity
+    assert 0 <= arrivals < capacity, (
+        f"the queue only settles below capacity {capacity}, got arrivals={arrivals!r}"
+    )
     return 60 * arrivals / (2 * capacity * (capacity - arrivals))
 
 
@@ -37,8 +39,12 @@ def curve(axes: Axes, execution: float, color: str):
     assert axes is not None, "Axes must exist before plotting a curve"
     capacity = 60 / execution
     limit = 2 * capacity**2 / (1 + 2 * capacity)
-    assert 0 < limit < capacity
-    assert abs(waiting_minutes(limit, execution) - 60) < 1e-8
+    assert 0 < limit < capacity, (
+        f"the hour-long wait falls below capacity {capacity}, got limit={limit!r}"
+    )
+    assert abs(waiting_minutes(limit, execution) - 60) < 1e-8, (
+        f"at limit={limit!r} the wait should be 60 minutes"
+    )
     return axes.plot(
         lambda x: waiting_minutes(x, execution), x_range=[0, limit, 0.015], color=color
     )
@@ -119,8 +125,10 @@ def show_improvement(scene: Scene, axes: Axes, legend: Text) -> None:
     before = waiting_minutes(rate, 10) + 10
     after = waiting_minutes(rate, 8) + 8
     reduction = 100 * (1 - after / before)
-    assert abs(before - 35) < 1e-8
-    assert abs(after - 16) < 1e-8
+    assert abs(before - 35) < 1e-8, (
+        f"the article says 35 minutes before, the model gives {before!r}"
+    )
+    assert abs(after - 16) < 1e-8, f"the article says 16 minutes after, the model gives {after!r}"
     dots = VGroup(
         Dot(axes.c2p(rate, before - 10), color=RED), Dot(axes.c2p(rate, after - 8), color=GREEN)
     )

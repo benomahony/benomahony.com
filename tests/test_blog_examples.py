@@ -35,6 +35,7 @@ def test_hardening_codebases_examples(example: CodeExample, eval_example: EvalEx
     - Execution (many examples are illustrative snippets)
     - Import availability (examples reference external code)
     """
+    assert example.source.strip(), f"{example} is an empty code block, so the article shows nothing"
     # Format check only - ensures examples follow style guide
     if eval_example.update_examples:
         eval_example.format(example)

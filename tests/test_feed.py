@@ -75,8 +75,10 @@ def test_render_math_writes_png_named_by_content(tmp_path: Path):
 
 
 def test_poster_names_cannot_escape_the_feed_folder(tmp_path: Path):
+    escaped = tmp_path.parent / "index.html"
     with pytest.raises(ValueError, match="bare file name"):
         FeedFolder(tmp_path, "https://example.com/").save(b"", "posters", "../../index.html")
+    assert not escaped.exists(), f"a poster name wrote {escaped}, outside the feed folder"
 
 
 def test_display_fractions_are_full_size(tmp_path: Path):
@@ -147,5 +149,8 @@ def test_process_rewrites_math_posts_and_videos(tmp_path: Path):
 
 def test_video_without_poster_fails_loudly(tmp_path: Path):
     feed, posts, assets = site(tmp_path, VIDEO)
-    with pytest.raises(FileNotFoundError, match="clip.png"):
+    with pytest.raises(FileNotFoundError) as raised:
         process(feed, posts, assets, tmp_path / "out")
+    assert "clip.png" in str(raised.value), (
+        f"the error should name the missing poster: {raised.value}"
+    )
