@@ -2,6 +2,7 @@
 // and by keywords (BM25), combined into the list of results. Nothing here
 // touches the page, so it runs under Node for tests/search_rank.test.mjs.
 
+import { assert } from "./assert.js";
 import { namer } from "./search-names.js";
 
 export const LIMIT = 8;
@@ -13,8 +14,14 @@ const ARTICLES = 3;
 const MIN_SCORE = 1.5;
 
 export function decodeIndex(raw) {
+  assert(typeof raw.vectors === "string", `the index stores its vectors as base64 text, got ${typeof raw.vectors}`);
   const bytes = Uint8Array.from(atob(raw.vectors), (c) => c.charCodeAt(0));
-  return { ...raw, vectors: new Int8Array(bytes.buffer) };
+  const vectors = new Int8Array(bytes.buffer);
+  assert(
+    vectors.length === raw.items.length * raw.dims,
+    `the index has ${vectors.length} vector values for ${raw.items.length} items of ${raw.dims} dimensions`,
+  );
+  return { ...raw, vectors };
 }
 
 // --- Ranking by meaning ----------------------------------------------------
@@ -25,10 +32,13 @@ const WINDOW = 60;
 const HOP = 30;
 
 export function clock(seconds) {
+  assert(Number.isInteger(seconds) && seconds >= 0, `a video time is whole seconds from the start, got ${seconds}`);
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   const s = String(seconds % 60).padStart(2, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+  const shown = h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+  assert(/^\d+(:\d\d){1,2}$/.test(shown), `${seconds} seconds should show as m:ss or h:mm:ss, not ${shown}`);
+  return shown;
 }
 
 // Each episode window stores the transcript of its first HOP seconds (see
@@ -36,7 +46,9 @@ export function clock(seconds) {
 // next window's.
 export function transcriptOf(index, at) {
   const { items } = index;
+  assert(Number.isInteger(at) && at >= 0 && at < items.length, `item ${at} is outside the index's ${items.length} items`);
   const item = items[at];
+  assert(item.kind === "episode", `only episode windows have transcripts, item ${at} is a ${item.kind}`);
   const next = items[at + 1];
   const follows =
     next?.kind === "episode" &&
@@ -46,8 +58,14 @@ export function transcriptOf(index, at) {
 }
 
 export function videoOf(item) {
+  assert(typeof item.url === "string", `every index item has a url, got ${typeof item.url}`);
   const [, video, start] = item.url.match(/v=([\w-]+)&t=(\d+)/) ?? [];
-  return { video, start: Number(start) };
+  const found = { video, start: Number(start) };
+  assert(
+    (video === undefined) === Number.isNaN(found.start),
+    `${item.url} gave a video without a start or a start without a video`,
+  );
+  return found;
 }
 
 // Calibration was measured with typed queries and halves accuracy for spoken
@@ -58,6 +76,11 @@ const SMOOTHING = 0.4; // Weight of the newest update.
 
 export function rank(index, query, { spoken = false, smoothed } = {}) {
   const { dims, vectors, scales, items } = index;
+  assert(query.length >= dims, `the query has ${query.length} dimensions, fewer than the index's ${dims}`);
+  assert(
+    scales.length === items.length && (smoothed === undefined || smoothed.length === items.length),
+    `${items.length} items need as many scales and smoothed scores, got ${scales.length} and ${smoothed?.length}`,
+  );
   // Truncate the query to the index's Matryoshka size and renormalise.
   const head = query.slice(0, dims);
   const norm = Math.hypot(...head);
@@ -124,12 +147,16 @@ const K1 = 1.2;
 const B = 0.75;
 
 export function tokens(text) {
-  return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(
+  assert(typeof text === "string", `tokens() reads text, got ${typeof text}`);
+  const kept = (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(
     (token) => token.length > 1 && !STOP.has(token),
   );
+  assert(kept.every((token) => token === token.toLowerCase()), `tokens() should all be lower case: ${kept}`);
+  return kept;
 }
 
 export function bm25(index) {
+  assert(index.items.length > 0, `BM25 averages document length, so the index needs items, got ${index.items.length}`);
   const docs = index.items.map((item, at) => {
     if (item.kind === "post") {
       // Titles count twice, so naming a post finds it.
@@ -158,11 +185,14 @@ export function bm25(index) {
     for (const term of doc.counts.keys()) df.set(term, (df.get(term) ?? 0) + 1);
   }
   const avgLength = docs.reduce((sum, doc) => sum + doc.terms.length, 0) / docs.length;
+  assert(avgLength > 0, `the index's ${docs.length} documents hold no terms, so every BM25 score would divide by zero`);
   return { docs, df, avgLength };
 }
 
 export function keywordRank(keywords, query) {
   const { docs, df, avgLength } = keywords;
+  assert(docs.length > 0 && avgLength > 0, `keyword ranking needs a built BM25 index, got ${docs.length} documents`);
+  assert(typeof query === "string", `the query is text, got ${typeof query}`);
   const words = tokens(query);
   if (!words.length) return [];
   // While typing, the last word may be unfinished, so it also matches the
@@ -171,7 +201,12 @@ export function keywordRank(keywords, query) {
   const terms = words.slice(0, -1).map((word) => [word]);
   terms.push([...df.keys()].filter((term) => term.startsWith(last)).slice(0, 20));
 
-  const idf = (term) => Math.log(1 + (docs.length - df.get(term) + 0.5) / (df.get(term) + 0.5));
+  const idf = (term) => {
+    const count = df.get(term);
+    assert(count !== undefined, `idf() is only asked about terms some document holds, not ${term}`);
+    assert(count <= docs.length, `${term} is in ${count} documents of ${docs.length}`);
+    return Math.log(1 + (docs.length - count + 0.5) / (count + 0.5));
+  };
   const videos = new Set();
   return (
     docs
@@ -208,6 +243,7 @@ export function keywordRank(keywords, query) {
 const FUSION_K = 60;
 
 function fuse(meaning, words) {
+  assert(Array.isArray(meaning) && Array.isArray(words), `fuse() combines two ranked lists, got ${typeof meaning} and ${typeof words}`);
   const relevant = words.filter((hit) => hit.matched >= 0.5);
   const fused = new Map();
   for (const list of [meaning, relevant]) {
@@ -219,6 +255,10 @@ function fuse(meaning, words) {
       fused.set(key, entry);
     });
   }
+  assert(
+    fused.size <= meaning.length + relevant.length,
+    `fusing ${meaning.length} and ${relevant.length} hits gave ${fused.size}`,
+  );
   return [...fused.values()]
     .sort((a, b) => b.score - a.score)
     .map(({ hit, score }) => ({ ...hit, score }));
@@ -226,7 +266,11 @@ function fuse(meaning, words) {
 
 // Group results into articles and videos, the stronger group first.
 export function arrange(hits, words = null) {
-  const kind = (k, list) => list.filter((hit) => hit.kind === k);
+  const kind = (k, list) => {
+    assert(k === "post" || k === "episode", `results are posts or episodes, not ${k}`);
+    assert(Array.isArray(list), `kind() filters a list of hits, got ${typeof list}`);
+    return list.filter((hit) => hit.kind === k);
+  };
   let posts = kind("post", hits);
   let videos = kind("episode", hits);
   if (words) {
@@ -235,6 +279,8 @@ export function arrange(hits, words = null) {
   }
   posts = posts.slice(0, ARTICLES);
   videos = videos.slice(0, LIMIT - posts.length);
+  assert(posts.length + videos.length <= LIMIT, `arrange() kept ${posts.length + videos.length} results, over ${LIMIT}`);
+  assert(posts.length <= ARTICLES, `arrange() kept ${posts.length} articles, over ${ARTICLES}`);
   return (posts[0]?.score ?? -Infinity) >= (videos[0]?.score ?? -Infinity)
     ? [...posts, ...videos]
     : [...videos, ...posts];
@@ -242,7 +288,10 @@ export function arrange(hits, words = null) {
 
 // The words a result shows a snippet from.
 export function passage(index, hit) {
-  return hit.kind === "episode" ? transcriptOf(index, hit.at) : hit.text;
+  assert(hit.kind === "episode" || hit.kind === "post", `results are posts or episodes, not ${hit.kind}`);
+  const text = hit.kind === "episode" ? transcriptOf(index, hit.at) : hit.text;
+  assert(typeof text === "string", `the ${hit.kind} at ${hit.url} has no text to show`);
+  return text;
 }
 
 // --- Naming a video out loud --------------------------------------------------
@@ -263,7 +312,12 @@ export function namedVideo(index, text) {
     const videos = [...first.values()];
     named.set(index, { videos, named: namer(videos.map((at) => index.items[at].title)) });
   }
+  assert(typeof text === "string", `a spoken request is text, got ${typeof text}`);
   const { videos, named: name } = named.get(index);
   const which = name(text);
+  assert(
+    which === null || (Number.isInteger(which) && which >= 0 && which < videos.length),
+    `the namer picked title ${which} of ${videos.length}`,
+  );
   return which === null ? null : videos[which];
 }

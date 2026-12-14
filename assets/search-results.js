@@ -1,7 +1,8 @@
 // The list of search results: article and video rows with highlighted
 // snippets, gliding to their new places as live results change.
 
-import { clock, passage } from "./search-rank.js";
+import { assert } from "./assert.js";
+import { LIMIT, clock, passage } from "./search-rank.js";
 
 const results = document.querySelector(".site-search .site-search-results");
 export const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -13,8 +14,15 @@ export const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const SNIPPET = 220;
 
 function excerpt(text, terms) {
+  assert(typeof text === "string", `a snippet is cut from text, got ${typeof text}`);
+  assert(
+    Array.isArray(terms) && terms.every((term) => term === term.toLowerCase()),
+    `highlighting compares lower case words, so terms must be lower case: ${terms}`,
+  );
   const words = [...text.matchAll(/\S+/g)];
   const matches = (word) => {
+    assert(typeof word === "string" && word.length > 0, `matches() checks a word, got ${JSON.stringify(word)}`);
+    assert(!/\s/.test(word), `matches() checks one word at a time, got ${JSON.stringify(word)}`);
     const lower = word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
     return terms.some((term) => lower.startsWith(term));
   };
@@ -48,6 +56,8 @@ function excerpt(text, terms) {
 let hoverTimer;
 
 function preview(frame, hit) {
+  assert(frame instanceof HTMLElement, `a preview plays inside a result's frame, got ${frame}`);
+  assert(hit.kind === "episode" && typeof hit.video === "string", `only videos preview, got a ${hit.kind}`);
   clearTimeout(hoverTimer);
   hoverTimer = setTimeout(() => {
     if (frame.querySelector("iframe")) return;
@@ -61,8 +71,10 @@ function preview(frame, hit) {
 }
 
 function stopPreview(frame) {
+  assert(frame instanceof HTMLElement, `stopping a preview needs its frame, got ${frame}`);
   clearTimeout(hoverTimer);
   frame.querySelector("iframe")?.remove();
+  assert(frame.querySelector("iframe") === null, "the preview player is still in its frame after stopping");
 }
 
 // Results that stay in the list keep their element and glide to their new
@@ -71,6 +83,8 @@ let shown = new Map();
 
 // `terms` are the typed words to highlight in snippets.
 export function render(index, hits, terms = []) {
+  assert(results !== null, "the page has no .site-search-results list to render into");
+  assert(Array.isArray(hits) && hits.length <= LIMIT, `render() shows at most ${LIMIT} results, got ${hits?.length}`);
   const before = new Map([...shown].map(([key, li]) => [key, li.getBoundingClientRect().top]));
   const next = new Map();
   const highlight = terms.join(" ");
@@ -105,6 +119,8 @@ export function render(index, hits, terms = []) {
 }
 
 function heading(text) {
+  assert(text === "Articles" || text === "Videos", `results group into Articles and Videos, not ${text}`);
+  assert(results !== null, "a group heading needs the results list it heads");
   const li = document.createElement("li");
   li.className = "site-search-group";
   li.setAttribute("role", "presentation");
@@ -113,12 +129,19 @@ function heading(text) {
 }
 
 function span(className) {
+  assert(typeof className === "string" && className.startsWith("site-search-"), `result parts use site-search- classes, got ${className}`);
+  assert(!className.includes(" "), `span() sets one class, got ${JSON.stringify(className)}`);
   const element = document.createElement("span");
   element.className = className;
   return element;
 }
 
 function result(index, hit, terms) {
+  assert(
+    (hit.kind === "post" && typeof hit.url === "string") ||
+      (hit.kind === "episode" && typeof hit.video === "string" && Number.isInteger(hit.start)),
+    `a result is a post with a url or an episode with a video and start, got ${JSON.stringify(hit)}`,
+  );
   const li = document.createElement("li");
   const a = document.createElement("a");
   const text = span("site-search-text");
@@ -159,5 +182,6 @@ function result(index, hit, terms) {
   }
   a.append(text);
   li.append(a);
+  assert(a.getAttribute("href") !== null, `the result for ${hit.title} links nowhere`);
   return li;
 }

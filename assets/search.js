@@ -10,6 +10,7 @@
 // the model download in search-download.js and the microphone in
 // search-voice.js. This file holds the search's state and wires it up.
 
+import { assert } from "./assert.js";
 import {
   checkCache,
   deleteDownload,
@@ -29,6 +30,8 @@ import {
   tokens,
   videoOf,
 } from "./search-rank.js";
+import { embed, isLatest, running, settle, startModel, stopModel, transcribe } from "./search-model.js";
+import { wireKeys } from "./search-keys.js";
 import { render } from "./search-results.js";
 import { enabled, onConfirm, remember, showExplainer } from "./search-setting.js";
 import { addChunk, canListen, capture, due, joined, microphone, showWave } from "./search-voice.js";
@@ -46,38 +49,41 @@ const results = root.querySelector(".site-search-results");
 
 const DEBOUNCE_MS = 120;
 
-let worker;
 let index;
 let indexing;
 let keywords;
 let ready = false;
 // Set when the model can't run here at all; search stays on keywords.
 let failed = false;
-let latest = 0;
 let timer;
-const pending = new Map();
 
 // Voice search only appears once AI features are on.
 function showSetting() {
+  assert(toggle !== null && about !== null && mic !== null, `the search box is missing its switch, explainer or mic: ${toggle}, ${about}, ${mic}`);
   const on = enabled();
   toggle.checked = on;
   about.hidden = on;
   mic.hidden = !on || failed || !canListen;
+  assert(mic.hidden || (on && !failed && canListen), `the mic shows although on=${on}, failed=${failed}, canListen=${canListen}`);
 }
 
 // The index holds the text for keyword search as well as the vectors, so it
 // loads as soon as someone opens search, before they opt in to the model.
 function loadIndex() {
+  assert(typeof root.dataset.index === "string" && root.dataset.index.length > 0, `the search box names no index to load, got ${root.dataset.index}`);
   indexing ??= fetch(root.dataset.index)
     .then((response) => response.json())
     .then((raw) => {
       index = decodeIndex(raw);
       keywords = bm25(index);
     });
+  assert(indexing instanceof Promise, `loadIndex() hands back the load in progress, got ${typeof indexing}`);
   return indexing;
 }
 
 function background(task) {
+  assert(task instanceof Promise, `background() reports failures of a running task, got ${typeof task}`);
+  assert(status !== null, `failures show in the search status, which is missing: ${status}`);
   task.catch((error) => {
     console.error("Search failed:", error);
     status.textContent = "Search hit a problem. Try again?";
@@ -86,6 +92,7 @@ function background(task) {
 
 // Without the model, typing still finds keyword matches; voice needs it.
 function fail(message) {
+  assert(typeof message === "string", `the worker reports failures as text, got ${typeof message}`);
   console.warn("Search model unavailable:", message);
   failed = true;
   ready = false;
@@ -93,16 +100,16 @@ function fail(message) {
   stopListening();
   voice = undefined;
   showSetting();
-  for (const resolve of pending.values()) resolve(null);
-  pending.clear();
-  for (const resolve of transcripts.values()) resolve("");
-  transcripts.clear();
+  settle();
+  assert(failed && !ready, `after failing, search should be on keywords, got failed=${failed} ready=${ready}`);
   status.textContent =
     "EmbeddingGemma 2 couldn't start on this device, so search matches keywords.";
   if (input.value.trim()) background(search());
 }
 
 async function fromWorker({ data }) {
+  assert(typeof data?.type === "string", `worker messages carry a type, got ${JSON.stringify(data)}`);
+  assert(running(), `a ${data.type} message arrived from a worker that was stopped`);
   if (data.type === "progress") {
     showProgress(data);
   } else if (data.type === "fallback") {
@@ -121,53 +128,35 @@ async function fromWorker({ data }) {
     } else {
       background(search());
     }
-  } else if (data.type === "embedding") {
-    pending.get(data.id)?.(data.vector);
-    pending.delete(data.id);
-  } else if (data.type === "transcript") {
-    transcripts.get(data.id)?.(data.text);
-    transcripts.delete(data.id);
   } else if (data.type === "failed") {
     fail(data.message);
   }
 }
 
 function start() {
-  if (worker || failed) return;
+  assert(typeof root.dataset.worker === "string" && root.dataset.worker.length > 0, `the search box names no worker script, got ${root.dataset.worker}`);
+  if (running() || failed) return;
   status.textContent = "Starting EmbeddingGemma 2…";
   checkCache();
-  worker = new Worker(root.dataset.worker, { type: "module" });
   // The worker script or the library it imports couldn't load.
-  worker.addEventListener("error", (event) => {
-    event.preventDefault();
-    fail(event.message);
-  });
-  worker.addEventListener("message", fromWorker);
-  worker.postMessage({ type: "load" });
+  startModel(root.dataset.worker, fromWorker, fail);
+  assert(running(), "start() should leave the model worker running");
 }
 
-// What Whisper heard, or "" if it couldn't run.
-const transcripts = new Map();
-let transcribed = 0;
-
-function transcribe(audio) {
-  const id = ++transcribed;
-  return new Promise((resolve) => {
-    transcripts.set(id, resolve);
-    worker.postMessage({ type: "transcribe", id, audio }, [audio.buffer]);
-  });
-}
-
-// Resolves with a null vector if the model fails.
-function embed(message, transfer = []) {
-  const id = ++latest;
-  return new Promise((resolve) => {
-    pending.set(id, (vector) => resolve({ id, vector }));
-    worker.postMessage({ type: "query", id, ...message }, transfer);
-  });
+function keywordSearch(query) {
+  assert(typeof query === "string" && query.length > 0, `keyword search needs words to match, got ${JSON.stringify(query)}`);
+  assert(index !== undefined && keywords !== undefined, `keyword search needs the index loaded first, got ${typeof index} and ${typeof keywords}`);
+  const hits = arrange(keywordRank(keywords, query));
+  render(index, hits, tokens(query));
+  if (failed) {
+    status.textContent = "Search by meaning isn't available on this device, so these are keyword matches.";
+  } else if (!running()) {
+    status.textContent = hits.length ? "" : "No keyword matches.";
+  }
 }
 
 async function search() {
+  assert(input !== null && results !== null, `the search box is missing its input or results: ${input}, ${results}`);
   const query = input.value.trim();
   if (voice && !voice.stopped) return;
   if (!query) {
@@ -176,22 +165,13 @@ async function search() {
     return;
   }
   await loadIndex();
-  if (!ready) {
-    // Keywords until the model is ready; the status keeps showing its progress.
-    const hits = arrange(keywordRank(keywords, query));
-    render(index, hits, tokens(query));
-    if (failed) {
-      status.textContent =
-        "Search by meaning isn't available on this device, so these are keyword matches.";
-    } else if (!worker) {
-      status.textContent = hits.length ? "" : "No keyword matches.";
-    }
-    return;
-  }
+  assert(index !== undefined && keywords !== undefined, `loadIndex() resolves once the index is decoded and keyword ranked, got ${typeof index} and ${typeof keywords}`);
+  // Keywords until the model is ready; the status keeps showing its progress.
+  if (!ready) return keywordSearch(query);
   const started = performance.now();
   const { id, vector } = await embed({ query });
-  if (id !== latest) return; // A newer keystroke has already been sent.
-  if (!vector) return search(); // The model failed; fail() switched to keywords.
+  if (!isLatest(id)) return; // A newer keystroke has already been sent.
+  if (!vector) return keywordSearch(query); // The model failed or was turned off.
   const meaning = rank(index, vector);
   const words = keywordRank(keywords, query);
   const fallback = !meaning.length;
@@ -212,8 +192,19 @@ async function search() {
 // The latest voice search, still listening until `stopped`.
 let voice;
 
+// Embeds what has been said so far, then again for anything said while that
+// ran, until nothing new is due or a newer voice search takes over.
 async function hear(session) {
-  if (!ready || failed || !due(session)) return;
+  assert(Array.isArray(session?.chunks), `hear() embeds a voice session, got ${session}`);
+  while (session === voice && ready && !failed && due(session)) {
+    assert(index !== undefined, "the model only becomes ready after the index has loaded");
+    await hearOnce(session);
+  }
+}
+
+async function hearOnce(session) {
+  assert(due(session), `hearOnce() runs only when speech is due, received ${session.received} embedded ${session.embedded}`);
+  assert(!session.busy, "only one embedding of a voice session runs at a time");
   session.busy = true;
   session.embedded = session.received;
   // Once listening has stopped, this is the whole question.
@@ -223,7 +214,7 @@ async function hear(session) {
   const { id, vector } = await embed({ audio }, [audio.buffer]);
   session.busy = false;
   if (!vector) return;
-  if (id === latest) {
+  if (isLatest(id)) {
     session.smoothed ??= new Float32Array(index.items.length).fill(NaN);
     const hits = arrange(rank(index, vector, { spoken: true, smoothed: session.smoothed }));
     render(index, hits);
@@ -237,11 +228,10 @@ async function hear(session) {
     }
   }
   session.transcribing = false;
-  // Catch up on anything said while that ran, including after a pause.
-  if (session === voice) background(hear(session));
 }
 
 async function listen() {
+  assert(canListen, "the mic only shows where voice search can record");
   let stream;
   try {
     stream = await microphone();
@@ -269,6 +259,7 @@ async function listen() {
     embedded: 0,
   };
   voice = session;
+  assert(voice.received === 0 && voice.chunks.length === 0, `a new voice search starts empty, got ${voice.received} samples`);
   showWave(session, () => ({ voice, ready }));
   const { port } = recorder.node;
   port.addEventListener("message", ({ data }) => {
@@ -291,6 +282,8 @@ async function listen() {
 
 // A named video goes to the top, playing from the start.
 async function nameFromVoice(session, audio, hits) {
+  assert(audio instanceof Float32Array && audio.length > 0, `naming a video needs what was said, got ${audio?.length} samples`);
+  assert(Array.isArray(hits) && hits.length <= LIMIT, `naming a video reorders at most ${LIMIT} results, got ${hits?.length}`);
   const text = (await transcribe(audio)).trim();
   if (session !== voice || !text) return;
   // Show what was heard; typing from here searches as usual.
@@ -324,10 +317,15 @@ async function nameFromVoice(session, audio, hits) {
 }
 
 function stopListening() {
+  assert(mic !== null, `stopping voice search resets the mic button, which is missing: ${mic}`);
   const session = voice;
   if (!session || session.stopped) return;
   session.stopped = true;
   session.stream.getTracks().forEach((track) => track.stop());
+  assert(
+    session.stream.getTracks().every((track) => track.readyState === "ended"),
+    `the microphone is still live after stopping: ${session.stream.getTracks().map((track) => track.readyState)}`,
+  );
   session.context.close();
   mic.setAttribute("aria-pressed", "false");
   mic.setAttribute("aria-label", "Search by voice");
@@ -344,44 +342,47 @@ function stopListening() {
 // --- Wiring ----------------------------------------------------------------
 
 function open() {
+  assert(panel !== null && input !== null, `the search box is missing its panel or input: ${panel}, ${input}`);
   panel.hidden = false;
   input.setAttribute("aria-expanded", "true");
   showSetting();
   loadIndex();
   if (enabled()) start();
+  assert(!panel.hidden, "open() should leave the search panel showing");
 }
 
 function close() {
+  assert(panel !== null && input !== null, `the search box is missing its panel or input: ${panel}, ${input}`);
   stopListening();
   panel.hidden = true;
   input.setAttribute("aria-expanded", "false");
+  assert(voice === undefined || voice.stopped, "closing search should stop any voice search");
 }
 
 // Turning AI features on opens search, so the download progress shows.
 function turnOn() {
+  assert(remove !== null && input !== null, `the search box is missing its delete prompt or input: ${remove}, ${input}`);
   remove.hidden = true;
   remember(true);
   open();
   input.focus();
+  assert(!panel.hidden, "turnOn() opens search so the download progress shows");
   background(search());
 }
 
 // Stop using EmbeddingGemma 2, back to keywords only. Its files stay in the
 // browser cache unless the visitor chooses to delete them.
 async function turnOff() {
+  assert(remove !== null && toggle !== null, `the search box is missing its delete prompt or switch: ${remove}, ${toggle}`);
   remember(false);
   showSetting();
   stopListening();
   voice = undefined;
-  worker?.terminate();
-  worker = undefined;
+  if (running()) stopModel();
   ready = false;
   failed = false;
   showSetting();
-  for (const resolve of pending.values()) resolve(null);
-  pending.clear();
-  for (const resolve of transcripts.values()) resolve("");
-  transcripts.clear();
+  assert(!running() && !ready, `turning off left the model running or ready=${ready}`);
   hideProgress();
   resetProgress();
   open();
@@ -413,34 +414,7 @@ input.addEventListener("input", () => {
   clearTimeout(timer);
   timer = setTimeout(search, DEBOUNCE_MS);
 });
-// Down arrow moves from the box into the results, arrows move between them,
-// Enter opens the top result, and Escape closes.
-const links = () => [...results.querySelectorAll("a")];
-
-input.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    close();
-    input.blur();
-  } else if (event.key === "ArrowDown" && links().length) {
-    event.preventDefault();
-    links()[0].focus();
-  } else if (event.key === "Enter" && links().length) {
-    event.preventDefault();
-    links()[0].click();
-  }
-});
-results.addEventListener("keydown", (event) => {
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    const all = links();
-    const next = all.indexOf(document.activeElement) + (event.key === "ArrowDown" ? 1 : -1);
-    if (next < 0) input.focus();
-    else all[Math.min(next, all.length - 1)].focus();
-  } else if (event.key === "Escape") {
-    close();
-    input.focus();
-  }
-});
+wireKeys(input, results, close);
 document.addEventListener("pointerdown", (event) => {
   if (!root.contains(event.target)) close();
 });

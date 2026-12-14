@@ -5,6 +5,8 @@
 // The microphone streams 16 kHz mono into a buffer. While someone talks, what
 // they've said so far is embedded again as soon as the previous embedding
 // returns, so results refine as they speak. A pause ends the search.
+import { assert } from "./assert.js";
+
 const RATE = 16000;
 const MAX_SAMPLES = 30 * RATE;
 const PRE_ROLL = 0.3 * RATE;
@@ -34,6 +36,8 @@ export const canListen = Boolean(navigator.mediaDevices?.getUserMedia && globalT
 // microphone to a 16 kHz context), so average each stretch of input samples
 // down to one 16 kHz sample.
 export function downsampler(from) {
+  assert(Number.isFinite(from) && from > 0, `a sample rate is a positive number, got ${from}`);
+  assert(from >= RATE, `the downsampler only lowers rates to ${RATE} Hz, got ${from} Hz`);
   const step = from / RATE;
   let sum = 0;
   let count = 0;
@@ -58,18 +62,23 @@ export function downsampler(from) {
 // --- Recording -------------------------------------------------------------
 
 export function microphone() {
-  return navigator.mediaDevices.getUserMedia({
+  assert(canListen, "microphone() needs a secure page with getUserMedia and audio worklets");
+  const stream = navigator.mediaDevices.getUserMedia({
     audio: {
       channelCount: 1,
       echoCancellation: true,
       noiseSuppression: true,
     },
   });
+  assert(stream instanceof Promise, `getUserMedia() should return a promise, got ${typeof stream}`);
+  return stream;
 }
 
 // An audio worklet that posts the microphone's samples, and `resample` to
 // bring them to 16 kHz. If it can't start, the stream is stopped first.
 export async function capture(stream) {
+  assert(stream instanceof MediaStream, `capture() records a media stream, got ${stream}`);
+  assert(stream.getAudioTracks().length > 0, `the microphone stream has no audio tracks, it has ${stream.getTracks().length} tracks`);
   let context;
   try {
     context = new AudioContext();
@@ -90,6 +99,11 @@ export async function capture(stream) {
 // Add 16 kHz samples to the session and track whether they're talking.
 // True once they've finished: a long enough pause after enough talk.
 export function addChunk(session, data) {
+  assert(data instanceof Float32Array && data.length > 0, `a chunk is samples to average over, got ${data?.length} of them`);
+  assert(
+    Array.isArray(session.chunks) && Number.isInteger(session.length) && Number.isInteger(session.received),
+    `a voice session counts whole samples, got length ${session.length} and received ${session.received}`,
+  );
   let energy = 0;
   for (const sample of data) energy += sample * sample;
   const now = performance.now();
@@ -115,6 +129,10 @@ export function addChunk(session, data) {
   while (session.length - session.chunks[0].length > keep) {
     session.length -= session.chunks.shift().length;
   }
+  assert(
+    session.length >= 0 && session.received >= session.length,
+    `the session holds ${session.length} samples but has only received ${session.received}`,
+  );
   const paused = now - session.heardAt > PAUSE_MS;
   return Boolean(session.speaking && paused && now - session.spokeAt > MIN_TALK_MS);
 }
@@ -122,6 +140,14 @@ export function addChunk(session, data) {
 // Whether there's new speech worth searching: enough of it, and either
 // listening has stopped or a further UPDATE_EVERY of it has come in.
 export function due(session) {
+  assert(
+    Number.isInteger(session.received) && Number.isInteger(session.embedded),
+    `a voice session counts whole samples, got received ${session.received} and embedded ${session.embedded}`,
+  );
+  assert(
+    session.embedded <= session.received,
+    `${session.embedded} samples were embedded, more than the ${session.received} received`,
+  );
   if (session.busy || !session.speaking) return false;
   if (session.length < MIN_SPEECH || session.received === session.embedded) return false;
   return session.stopped || session.received - session.embedded >= UPDATE_EVERY;
@@ -129,12 +155,14 @@ export function due(session) {
 
 // Everything the session holds, as one buffer.
 export function joined(session) {
+  assert(Number.isInteger(session.length) && session.length >= 0, `a session holds a whole number of samples, got ${session.length}`);
   const audio = new Float32Array(session.length);
   let offset = 0;
   for (const chunk of session.chunks) {
     audio.set(chunk, offset);
     offset += chunk.length;
   }
+  assert(offset === session.length, `the session's chunks hold ${offset} samples, not the ${session.length} it counts`);
   return audio;
 }
 
@@ -150,12 +178,16 @@ let waveFrame;
 // Microphone level (RMS) to 0–1 on a decibel scale: quiet rooms sit near 0,
 // ordinary speech around 0.6–0.9.
 function loudness(level = 0) {
+  assert(Number.isFinite(level) && level >= 0, `a microphone level is a non-negative RMS, got ${level}`);
   const db = 20 * Math.log10(level + 1e-6);
-  return Math.min(1, Math.max(0, (db + 55) / 40));
+  const scaled = Math.min(1, Math.max(0, (db + 55) / 40));
+  assert(scaled >= 0 && scaled <= 1, `loudness ${level} scaled to ${scaled}, outside 0 to 1`);
+  return scaled;
 }
 
 function bars() {
-  return {
+  assert(BARS > 1, `the wave spreads its envelope across the bars, so it needs two or more, got ${BARS}`);
+  const shape = {
     heights: new Float32Array(BARS),
     phases: Array.from({ length: BARS }, (_, i) => i * 2.399),
     speeds: Array.from({ length: BARS }, (_, i) => 5 + ((i * 7) % 5)),
@@ -164,10 +196,17 @@ function bars() {
       return 0.18 + 0.82 * Math.exp(-x * x);
     }),
   };
+  assert(
+    shape.speeds.length === BARS && shape.envelope.length === BARS,
+    `each of the ${BARS} bars needs a speed and an envelope, got ${shape.speeds.length} and ${shape.envelope.length}`,
+  );
+  return shape;
 }
 
 // Listening has stopped, but the last results haven't arrived yet.
 function finishing(session, { voice, ready }) {
+  assert(typeof session === "object" && session !== null, `finishing() checks a voice session, got ${session}`);
+  assert(typeof ready === "boolean", `ready says whether the model has loaded, got ${ready}`);
   return (
     session === voice &&
     session.stopped &&
@@ -179,6 +218,8 @@ function finishing(session, { voice, ready }) {
 // How tall bar `i` wants to be: a soft ripple along the dots while the final
 // results come in, otherwise the voice's level shaped by the envelope.
 function barTarget(shape, i, frame) {
+  assert(Number.isInteger(i) && i >= 0 && i < BARS, `bar ${i} is outside the ${BARS} bars`);
+  assert(frame.level >= 0 && frame.level <= 1, `the wave level runs from 0 to 1, got ${frame.level}`);
   if (frame.finishing && !frame.calm) return 0.12 + 0.12 * Math.max(0, Math.sin(frame.t * 7 - i * 0.45));
   const wobble = frame.calm ? 1 : 0.55 + 0.45 * Math.sin(frame.t * shape.speeds[i] + shape.phases[i]);
   return frame.level * shape.envelope[i] * wobble;
@@ -186,6 +227,8 @@ function barTarget(shape, i, frame) {
 
 // Size the canvas to the box at the screen's pixel ratio, and clear it.
 function fit(wave, context) {
+  assert(wave instanceof HTMLCanvasElement, `the wave draws on a canvas, got ${wave}`);
+  assert(context instanceof CanvasRenderingContext2D, `the wave draws with a 2D context, got ${context}`);
   const { width, height } = wave.getBoundingClientRect();
   const ratio = window.devicePixelRatio || 1;
   if (wave.width !== Math.round(width * ratio)) {
@@ -198,6 +241,8 @@ function fit(wave, context) {
 }
 
 function drawBars(context, shape, frame) {
+  assert(shape.heights.length === BARS, `the wave tracks ${shape.heights.length} bar heights, not ${BARS}`);
+  assert(frame.width >= 0 && frame.height >= 0, `the wave's box is ${frame.width} by ${frame.height}`);
   const step = frame.width / BARS;
   const bar = Math.min(3, step * 0.55);
   for (let i = 0; i < BARS; i++) {
@@ -216,7 +261,9 @@ function drawBars(context, shape, frame) {
 
 // `current()` gives the latest voice session and whether the model is ready.
 export function showWave(session, current) {
+  assert(typeof current === "function", `showWave() asks current() for the latest session, got ${typeof current}`);
   const wave = document.querySelector(".site-search .site-search-wave");
+  assert(wave instanceof HTMLCanvasElement, `the search box has no .site-search-wave canvas, got ${wave}`);
   const box = wave.parentElement;
   const context = wave.getContext("2d");
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -229,6 +276,8 @@ export function showWave(session, current) {
   requestAnimationFrame(() => box.classList.add("is-listening"));
 
   const draw = (now) => {
+    assert(Number.isFinite(now), `animation frames get a timestamp, got ${now}`);
+    assert(context !== null, "the wave canvas has no 2D context to draw with");
     const size = fit(wave, context);
     const still = finishing(session, current());
     const level = session.stopped ? 0 : loudness(session.level);
