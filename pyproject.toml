@@ -16,6 +16,9 @@ dev = [
     "hypothesis>=6.0",
     "typer>=0.12",
     "matplotlib>=3.10",
+    "typos>=1.53.0",
+    "zizmor>=1.33.1",
+    "actionlint-py>=1.7.12",
 ]
 
 [tool.pytest.ini_options]
