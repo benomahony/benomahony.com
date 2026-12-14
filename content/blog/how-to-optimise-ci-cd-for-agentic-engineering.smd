@@ -36,8 +36,6 @@ Rearranging:
 $$W = \frac{L}{\lambda}$$
 
 Our average feedback time is the amount of outstanding work divided by the rate at which we complete it.
-However, Little's Law doesn't tell us how much work will accumulate as we increase the rate at which we produce code.
-For that, we need to model our queue.
 
 # Modelling CI
 
@@ -94,24 +92,24 @@ This is why optimising CI/CD becomes increasingly important as we try to deliver
 # Optimising CI
 
 Assuming a fixed allocation of CI infrastructure we are left with optimising our own pipeline. 
-As with everything in computer science, The only way to go faster is to do less. 
+As with everything in computer science, the only way to go faster is to do less. 
 
 ## Cache everything
 
 Caching is the first thing you should reach for.
 This is effectively doing things once and storing it rather than doing it every single time. 
-Cache your dependencies, build, images, etc.
+Cache your dependencies, builds, images, etc.
 Incremental compilation is similar to this where you only recompile the modules that changed and those downstream of them.
 
 ## Run only the relevant tests
 
-Only running relevant tests is a similar technique applied to the tests. [TestMon](https://www.testmon.org/blog/determining-affected-tests/) is an example of this. 
+Only running relevant tests is a similar technique applied to the tests. [testmon](https://www.testmon.org/blog/determining-affected-tests/) is an example of this. 
 You can determine the relevant tests using a mix of coverage over the changed lines and then run those tests and all downstream dependencies.
 
 ## Fail early
 
 Failing early is also a simple quick win.
-Many test runners will allow you to rerun the tests with `--failed-first` flag, however you will now need some persistence between runs to know which tests failed previously.
+Many test runners will allow you to run previously failed tests first (e.g. pytest's `--failed-first` flag), however you will now need some persistence between runs to know which tests failed previously.
 
 ## Be wary of cancelling builds
 
@@ -127,16 +125,17 @@ Next audit your pipelines for duplicated work, this can happen surprisingly ofte
 If we've minimised the above then all that remains is to optimise for the available hardware or improve it.
 Firstly every developer laptop or VM should be considered part of the CI system.
 The best way to avoid swamping a shared resource is to catch errors before they even make it to CI.
-I recommend making use of [git hooks](https://git-scm.com/book/ms/v2/Customizing-Git-Git-Hooks) and test watchers like [Overwatch](https://benomahony.github.io/overwatch/)
+I recommend making use of [git hooks](https://git-scm.com/book/ms/v2/Customizing-Git-Git-Hooks) and test watchers like [Overwatch](https://benomahony.github.io/overwatch/).
 
 ## Use pre-commit and pre-push hooks
 
 The most useful git hooks are `pre-commit` and `pre-push`.
 You want to run a battery of linters and (unit) tests on each of these. 
-The optimisation is around how frequently these are run; if your pre-commit hook runs eight minutes of E2E tests you won't have a fun time.
+Though you need to optimise how long and frequently these are run (just like CI pipelines)
+If your pre-commit hook runs eight minutes of E2E tests you won't have a fun time.
 Use the same techniques to make these run fast as well.
 You will always push fewer times than you commit so more expensive validation can live on the `pre-push` hook.
-Expanding the coverage of the checks that you do locally will also catch more errors earlier and is a core principal of [Exponential Engineering](https://exponentialengineering.dev/).
+Expanding the coverage of the checks that you do locally will also catch more errors earlier and is a core principle of [Exponential Engineering](https://exponentialengineering.dev/).
 
 ## Use the hardware you have
 
@@ -146,11 +145,31 @@ You can also scale CI runners up and out, completing parallel jobs faster or run
 
 ## Go asynchronous
 
-Finally you can always go completely asynchronous with CI/CD (which is a bit wild) and move the CI/CD pipelines to run on a schedule i.e. hourly or weekly etc.
+Finally you can always go completely asynchronous with CI/CD (which is a bit wild) and move the CI/CD pipelines to run on a schedule e.g. hourly or weekly etc.
 This decouples changes and releases which gives you the throughput but slows down your time to feedback.
+
+# Optimising CD
+
+## Canary releases
+
+Not every check has to happen before you deploy.
+A canary release sends a small slice of traffic to the new version and watches it before rolling out to everyone.
+If error rates or latency get worse, it rolls back automatically.
+That means some of your slowest E2E tests can move out of the pipeline, which shortens every job in the queue.
+
+## Feature flags
+
+Feature flags decouple deploying from releasing.
+You can merge unfinished work to main switched off, which removes the need for branches, no matter how [short lived](/blog/the-45-min-long-lived-feature-branch/).
+If something goes wrong you turn the flag off, rather than waiting for a rollforward to make it through the queue.
+
+## Testing in production
+
+CI is not production.
+As long as you have good observability, production will give you the best feedback.
 As we adopt agentic engineering practices, we should be optimising for feedback time, not just execution time.
 
-If you want to know more about this please checkout [Exponential Engineering](https://exponentialengineering.dev/) and the [O'Reilly Agentic Engineering Intensive](https://www.oreilly.com/live/intensive-agentic-engineering.html) which I run.
+If you want to know more about this please check out [Exponential Engineering](https://exponentialengineering.dev/) and the [O'Reilly Agentic Engineering Intensive](https://www.oreilly.com/live/intensive-agentic-engineering.html) which I run.
 
 
 # References
@@ -158,7 +177,7 @@ If you want to know more about this please checkout [Exponential Engineering](ht
 - [Queueing Theory on a Cocktail Napkin](https://youtu.be/tcfyDJgLOVc?si=SRYn3A_h0w4xQEc9)
 - John Little (1961), [A Proof for the Queuing Formula: L = λW](https://doi.org/10.1287/opre.9.3.383).
 - [M/D/1 queue](https://en.wikipedia.org/wiki/M/D/1_queue).
-- [Pollaczek-Khinchine formula](https://en.wikipedia.org/wiki/Pollaczek%E2%80%93Khinchine_formula) for deterministic service times:
+- [Pollaczek-Khinchine formula](https://en.wikipedia.org/wiki/Pollaczek%E2%80%93Khinchine_formula) for deterministic service times.
 
 
 
