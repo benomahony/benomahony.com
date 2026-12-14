@@ -5,7 +5,7 @@
 .authors = ["Ben O'Mahony"],
 .tags = ["agentic-engineering", "exponential-engineering"],
 .layout = "post.shtml",
-.draft = true,
+.draft = false,
 .custom = .{
     .related = [],
     .math = true,
