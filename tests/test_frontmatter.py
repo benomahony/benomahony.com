@@ -1,5 +1,5 @@
 import pytest
-from search.frontmatter import front_matter, is_draft
+from search.frontmatter import front_matter, has_math, is_draft
 
 
 def test_reads_top_level_and_nested_string_fields():
@@ -41,3 +41,17 @@ def test_draft_flag():
 def test_invalid_draft_value_fails_closed():
     with pytest.raises(ValueError):
         is_draft("---\n.draft = sometimes,\n---\n")
+
+
+def test_math_flag_is_read_from_custom():
+    on = '---\n.title = "T",\n.custom = .{\n    .math = true,\n},\n---\n'
+    off = '---\n.title = "T",\n.custom = .{\n    .math = false,\n},\n---\n'
+    body = '---\n.title = "T",\n---\n\n.math = true,\n'
+    assert has_math(on), f".math = true in .custom should turn math on: {on!r}"
+    assert not has_math(off), f".math = false should leave math off: {off!r}"
+    assert not has_math(body), f"a .math line in the body is not frontmatter: {body!r}"
+
+
+def test_invalid_math_value_fails_closed():
+    with pytest.raises(ValueError, match="invalid .math value: yes"):
+        has_math("---\n.custom = .{ .math = yes },\n---\n")
